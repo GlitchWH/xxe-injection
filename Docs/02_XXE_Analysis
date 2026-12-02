@@ -1,0 +1,106 @@
+==================================================
+XXE Lab 2: Exploiting XXE to Perform SSRF Attacks
+==================================================
+
+=======================
+WHAT THIS LAB IS ABOUT
+=======================
+
+A shopping website has a "Check stock" feature that parses XML and echoes unexpected values back in its response.
+The lab server runs a simulated EC2 metadata endpoint at http://169.254.169.254/, which holds data about the instance, including IAM credentials.
+We use an XML external entity to make the server request that endpoint for us.
+
+Goal: retrieve the SecretAccessKey of the admin IAM role from the metadata endpoint.
+
+==============================
+HOW THE WEBSITE NORMALLY WORKS
+==============================
+
+When you click "Check stock", the browser sends an XML document with the product and store IDs.
+The server reads the productId and returns its stock result.
+
+=======================
+ WHAT IS THE PROBLEM
+=======================
+
+The XML parser resolves external entities, and it fetches any URL they point to.
+The server makes this request from inside its own network, so it can reach the metadata endpoint, which is not exposed to the internet.
+The server then returns the fetched content in its error message.
+
+===========================
+THREE THINGS TO UNDERSTAND
+===========================
+
+XXE used for SSRF: The entity's SYSTEM value is a URL, not a file path. The parser fetches it, which makes this an SSRF through XML.
+EC2 metadata endpoint: 169.254.169.254 is a link-local address that cloud instances use to publish data about themselves. It should only be reachable from the instance.
+IAM credentials: The path /latest/meta-data/iam/security-credentials/<role> returns temporary keys for that role as JSON, including SecretAccessKey.
+
+======================================
+THE ATTACK
+======================================
+
+We first point the entity at the metadata folder:
+
+<!DOCTYPE test [ <!ENTITY xxe SYSTEM "http://169.254.169.254/latest/meta-data/iam/security-credentials/"> ]>
+
+The response lists the role names. On this lab, that list is just admin. We then point the entity at the role:
+
+http://169.254.169.254/latest/meta-data/iam/security-credentials/admin
+
+The JSON response contains the SecretAccessKey, which is the answer.
+
+============================
+HOW TO SOLVE IT MANUALLY
+============================
+
+Visit a product page, click Check stock, and intercept the POST request in Burp.
+Insert the DOCTYPE line with the metadata URL, and replace the productId with &xxe;.
+Read the response after "Invalid product ID:". Change the URL to the security-credentials folder, then to the admin role.
+Copy the SecretAccessKey and submit it with the "Submit solution" button.
+
+=========================
+DEBUGGING THE SCRIPT
+=========================
+
+The first version failed with "Could not read the role list." The cause was the regex, not the attack.
+
+1. A debug run printed the status and the raw response. The status was 400, and the response was the plain text "Invalid product ID: admin".
+2. The 400 is expected. The stock checker always returns 400 for an invalid product ID, and the expanded entity appears in the message.
+3. The original regex looked for a closing < after the text. This response has no tags, so the match failed and the function returned None.
+4. The fix was to capture everything after "Invalid product ID:" with (.*) and re.S, which works whether the text is plain or wrapped in markup.
+
+Lesson for the repo: when a script fails to extract a value, print the raw response before changing the logic. The fault was in the extraction, not in the request.
+
+=========================
+WHAT THIS SCRIPT DOES
+=========================
+
+* It asks for the lab URL and builds the stock checker endpoint.
+* It defines xxe_fetch(), which sends an XML body whose entity points to a given URL, and returns the text after "Invalid product ID:".
+* It lists the roles at the security-credentials folder, which is the same exploration step you do by hand.
+* It fetches the admin role and extracts the SecretAccessKey from the JSON with a regular expression.
+* It prints the key to the terminal. The key is a credential, so do not commit it to the repository.
+
+=============================
+WHY THIS HAPPENS
+=============================
+
+The XML parser is allowed to fetch external resources, and the server returns the result to the user.
+The metadata endpoint trusts any request that comes from the instance itself, so the SSRF reaches data the attacker could never request directly.
+
+=============================
+HOW TO PREVENT THIS
+=============================
+
+Disable DTD processing and external entity resolution in the XML parser.
+Block or restrict access to the metadata endpoint from application servers, or require the session-token form of the metadata service (IMDSv2).
+Use a least-privileged IAM role for the application, so stolen credentials do little damage.
+Do not return raw parser output or fetched content to the user.
+
+=============================
+ KEY POINTS TO REMEMBER
+=============================
+XXE can be used for SSRF, not only for reading local files.
+Cloud metadata endpoints are a high-value SSRF target, because they hold credentials.
+Turn off external entity processing rather than filtering the input.
+Print the raw response when a script can't extract a value, then fix the extraction.

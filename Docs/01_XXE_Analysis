@@ -1,0 +1,98 @@
+==================================================
+XXE Lab 1: Exploiting XXE Using External Entities to Retrieve Files
+==================================================
+
+=======================
+WHAT THIS LAB IS ABOUT
+=======================
+
+A shopping website has a "Check stock" feature. The browser sends the product and store IDs to the server as XML.
+The server parses that XML and includes unexpected values in its error message.
+The XML parser supports external entities, so we can make it read a file from the server and return its contents.
+
+Goal: read the contents of /etc/passwd.
+
+==============================
+HOW THE WEBSITE NORMALLY WORKS
+==============================
+
+When you click "Check stock", the browser sends an XML document such as:
+
+<stockCheck>
+    <productId>1</productId>
+    <storeId>1</storeId>
+</stockCheck>
+
+The server reads the productId value, checks stock, and returns the result.
+
+=======================
+ WHAT IS THE PROBLEM
+=======================
+
+The XML parser processes entity definitions in the document, including external ones.
+An external entity can point to a local file. When the parser expands it, the file's contents become part of the document.
+The server then echoes that value back in its response, so the file is revealed.
+
+===========================
+THREE THINGS TO UNDERSTAND
+===========================
+
+DOCTYPE with an entity: <!DOCTYPE test [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]> declares an entity named xxe that points to a file.
+Entity reference (&xxe;): Wherever &xxe; appears, the parser replaces it with the file's contents.
+Reflection: The lab returns the invalid value in its error message, so the file contents appear on the page.
+
+======================================
+THE ATTACK
+======================================
+
+We insert the entity definition between the XML declaration and the stockCheck element:
+
+<!DOCTYPE test [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
+
+Then we replace the productId value with the entity reference:
+
+<productId>&xxe;</productId>
+
+The parser expands &xxe; to the contents of /etc/passwd. The product ID is not valid, so the server returns
+"Invalid product ID:" followed by the file's text.
+
+============================
+HOW TO SOLVE IT MANUALLY
+============================
+
+Visit a product page, click Check stock, and intercept the POST request in Burp.
+Insert the DOCTYPE line after the XML declaration.
+Replace the productId value with &xxe;.
+Send the request. The response shows the contents of /etc/passwd after "Invalid product ID:", and the lab is solved.
+
+=========================
+WHAT THIS SCRIPT DOES
+=========================
+
+* It asks for the lab URL and builds the stock checker endpoint.
+* It sends the XML body with the entity definition, using the Content-Type application/xml.
+* It searches the response for text after "Invalid product ID:" that contains root:, which is the first line of /etc/passwd.
+* It prints the file contents if found, or the start of the response if not.
+
+=============================
+WHY THIS HAPPENS
+=============================
+
+The XML parser is configured to resolve external entities, and the application includes the parsed value in its output.
+Any file the server process can read can be pulled into the response this way.
+
+=============================
+HOW TO PREVENT THIS
+=============================
+
+Disable DTD processing and external entity resolution in the XML parser. Most parsers have a setting for this.
+Prefer data formats such as JSON when the application does not need XML.
+Do not return raw parser input or error details to the user.
+Run the application with the lowest file permissions it needs.
+
+=============================
+ KEY POINTS TO REMEMBER
+=============================
+An XML parser that resolves external entities can read local files.
+The attack needs the server to echo the parsed value, which is why this lab shows it in the error.
+Turn off DTD and external entity processing rather than filtering the input.

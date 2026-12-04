@@ -1,0 +1,87 @@
+==================================================
+XXE Lab 4: Exploiting XInclude to Retrieve Files
+==================================================
+
+=======================
+WHAT THIS LAB IS ABOUT
+=======================
+
+A shopping website has a "Check stock" feature. The server takes the productId you send and places it inside its own XML document.
+Because we control only one value inside that document, we cannot add a DOCTYPE to define an external entity.
+XInclude is an XML feature that does not need a DOCTYPE, so we use it to read a file.
+
+Goal: retrieve the contents of /etc/passwd.
+
+==============================
+HOW THE WEBSITE NORMALLY WORKS
+==============================
+
+When you click "Check stock", the browser sends a productId and a storeId.
+The server builds an XML document around the productId, parses it, and returns the stock result.
+
+=======================
+ WHAT IS THE PROBLEM
+=======================
+
+The server parses the document with XInclude support enabled, and it does not restrict what the include can read.
+An xi:include element tells the parser to fetch a resource and insert it in place. With parse="text", the file's raw text is inserted.
+
+===========================
+THREE THINGS TO UNDERSTAND
+===========================
+
+XInclude: An XML standard for including other documents. It works inside a document you control, so it does not need a DOCTYPE.
+xmlns:xi: Declares the XInclude namespace, so the parser recognises the xi:include element.
+parse="text" and href: parse="text" inserts the file as plain text, not as XML. href="file:///etc/passwd" names the file to read.
+
+======================================
+THE ATTACK
+======================================
+
+We set productId to a small XML fragment:
+
+<foo xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include parse="text" href="file:///etc/passwd"/></foo>
+
+The server places this inside its document. The parser processes the xi:include, reads /etc/passwd, and inserts its text where the include was.
+The file contents then appear in the response, which the lab shows in its error or result message.
+
+============================
+HOW TO SOLVE IT MANUALLY
+============================
+
+Visit a product page, click Check stock, and intercept the POST request in Burp.
+Set the productId parameter to the XInclude fragment above.
+Send the request. The response shows the contents of /etc/passwd, and the lab is solved.
+
+=========================
+WHAT THIS SCRIPT DOES
+=========================
+
+* It asks for the lab URL and builds the stock checker endpoint.
+* It sends the XInclude fragment as the productId form field, and requests a normal storeId.
+* It searches the response for root:, the first line of /etc/passwd, and prints the text from there.
+* If the text is not found, it prints the raw response so you can see what the server returned.
+
+The script sends the value through data=, so requests encodes it once. Pre-encoding the value would encode it twice.
+
+=============================
+WHY THIS HAPPENS
+=============================
+
+The server trusts the input it places into its XML document, and the parser executes the XInclude instruction in that input.
+XInclude can read any file the server process can access, even when the attacker cannot add a DOCTYPE.
+
+=============================
+HOW TO PREVENT THIS
+=============================
+
+Do not place user input inside XML documents. Build the XML with a library that escapes values, or use JSON.
+Disable XInclude processing in the XML parser when the application does not need it.
+Do not return raw parser output or file contents to the user.
+
+=============================
+ KEY POINTS TO REMEMBER
+=============================
+XInclude can read files without a DOCTYPE, so disabling DTDs alone may not be enough.
+When you can only control one value inside an XML document, check whether XInclude is available.
+Turn off XInclude and external entity processing in the parser.

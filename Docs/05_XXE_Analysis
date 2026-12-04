@@ -1,0 +1,83 @@
+==================================================
+XXE Lab 5: Exploiting XXE via Image File Upload
+==================================================
+
+=======================
+WHAT THIS LAB IS ABOUT
+=======================
+
+A blog site lets users attach an avatar image to a comment. The server converts uploaded SVG files to images
+with the Apache Batik library. Because an SVG is an XML document, we can add an external entity to it and have
+the server render the file's contents into the image.
+
+Goal: display the contents of /etc/hostname in the avatar and submit the hostname.
+
+==============================
+HOW THE WEBSITE NORMALLY WORKS
+==============================
+
+When a comment is posted with an avatar, the server stores the image and displays it next to the comment.
+The server processes the uploaded file before showing it.
+
+=======================
+ WHAT IS THE PROBLEM
+=======================
+
+Batik parses SVG as XML and resolves external entities while doing so. The file referenced by the entity is
+read by the server and drawn into the rendered image, so anyone who views the comment can read it.
+
+===========================
+THREE THINGS TO UNDERSTAND
+===========================
+
+SVG is XML: An SVG file can contain a DOCTYPE, so XXE works on it the same way as on any XML input.
+External entity (&xxe;): Points to file:///etc/hostname. Batik replaces &xxe; with the file's text.
+Rendering as the output channel: The server never returns the value as text. The image carries it back to us.
+
+======================================
+THE ATTACK
+======================================
+
+We create an SVG file with a DOCTYPE that defines the entity, and a text element that uses it:
+
+<!DOCTYPE test [ <!ENTITY xxe SYSTEM "file:///etc/hostname" > ]>
+<text font-size="16" x="0" y="16">&xxe;</text>
+
+Batik parses the file, expands &xxe;, and draws the hostname into the image.
+
+============================
+HOW TO SOLVE IT MANUALLY
+============================
+
+Create an SVG file with the content shown in the solution file.
+Post a comment on a blog post and upload the SVG as the avatar.
+View the comment, read the hostname shown in the image, and submit it with "Submit solution".
+
+=========================
+WHAT THIS LAB SHOWS
+=========================
+
+The lab is solved by the upload itself, so no script is needed. The hostname is only visible in the rendered image.
+
+=============================
+WHY THIS HAPPENS
+=============================
+
+The server treats an uploaded SVG as image data, but the image library parses it as XML.
+The XML parser resolves the external entity, and the rendering step prints the file's contents into the image.
+
+=============================
+HOW TO PREVENT THIS
+=============================
+
+Do not accept SVG uploads unless they are needed. If they are, sanitise them and strip DOCTYPE declarations.
+Disable external entity and DTD processing in the XML parser used by the image library.
+Convert uploads to a fixed format such as PNG, using a library with external resources disabled.
+Run the image-processing service with the lowest permissions it needs.
+
+=============================
+ KEY POINTS TO REMEMBER
+=============================
+An image upload can be an XML document, so a file type that looks harmless can still trigger XXE.
+Rendering can reveal data that a normal response would never show.
+Disable external entities in every XML parser, including the ones inside image libraries.

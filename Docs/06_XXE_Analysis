@@ -1,0 +1,98 @@
+==================================================
+XXE Lab 6: Exploiting XXE to Retrieve Data by Repurposing a Local DTD
+==================================================
+
+=======================
+WHAT THIS LAB IS ABOUT
+=======================
+
+A shopping website has a "Check stock" feature that parses XML but does not display the result.
+The server has a DTD file on its own file system, so we can load it without hosting anything ourselves.
+We redefine one of its entities so that the parser's error message contains the contents of /etc/passwd.
+
+Goal: trigger an error message that displays the contents of /etc/passwd.
+
+==============================
+HOW THE WEBSITE NORMALLY WORKS
+==============================
+
+When you click "Check stock", the browser sends an XML document with the product and store IDs.
+The server parses the XML and returns the stock result. Parsed values are not shown back to us.
+
+=======================
+ WHAT IS THE PROBLEM
+=======================
+
+The XML parser loads external DTD files, including local ones, and processes the parameter entities in them.
+If a DTD defines an entity that we can redefine, we can change its value. Parameter entities can read local files,
+and their values can be placed in a file path, which makes the parser fail and echo the path in its error.
+
+===========================
+THREE THINGS TO UNDERSTAND
+===========================
+
+Local DTD: A DTD file already on the server, here /usr/share/yelp/dtd/docbookx.dtd, which is common on GNOME systems.
+Redefining an entity: XML lets a later entity definition override a DTD-defined one that is used inside the DTD.
+Error-based exfiltration: The redefined entity builds the path file:///nonexistent/<contents of /etc/passwd>.
+The parser cannot open that path, and its error message repeats it, so the file contents appear in the error.
+
+======================================
+THE ATTACK
+======================================
+
+Our DOCTYPE loads the local DTD as a parameter entity:
+
+<!ENTITY % local_dtd SYSTEM "file:///usr/share/yelp/dtd/docbookx.dtd">
+
+It then redefines ISOamso, which the DTD uses, so that it reads /etc/passwd and builds the error path:
+
+<!ENTITY % ISOamso '
+<!ENTITY &#x25; file SYSTEM "file:///etc/passwd">
+<!ENTITY &#x25; eval "<!ENTITY &#x26;#x25; error SYSTEM &#x27;file:///nonexistent/&#x25;file;&#x27;>">
+&#x25;eval;
+&#x25;error;
+'>
+
+Loading %local_dtd; makes the parser process the DTD, which uses the redefined ISOamso, and the error shows the file.
+
+============================
+HOW TO SOLVE IT MANUALLY
+============================
+
+Visit a product page, click Check stock, and intercept the POST request in Burp.
+Insert the full DOCTYPE between the XML declaration and the stockCheck element.
+Send the request. The error message shows the contents of /etc/passwd, and the lab is solved.
+
+=========================
+WHAT THIS SCRIPT DOES
+=========================
+
+* It asks for the lab URL and builds the stock checker endpoint.
+* It sends the XML body with the DOCTYPE that loads the local DTD and redefines ISOamso.
+* It searches the response for root:, the first line of /etc/passwd, and prints the text from there.
+* If the text is not found, it prints the raw response so you can see the error.
+
+No exploit server is needed, so the script runs on its own. If the error mentions that the DTD file does not exist,
+the GNOME path differs on this instance, and the DTD name must be changed.
+
+=============================
+WHY THIS HAPPENS
+=============================
+
+The parser trusts DTD files on the server and lets the attacker's DTD redefine entities inside them.
+Because the error message includes the path that the parser failed to open, the data leaks through the error.
+
+=============================
+HOW TO PREVENT THIS
+=============================
+
+Disable DTD processing and external entity resolution in the XML parser.
+Do not show raw parser errors to users. Log them on the server and return a generic error.
+Prefer data formats such as JSON when the application does not need XML.
+
+=============================
+ KEY POINTS TO REMEMBER
+=============================
+A local DTD on the server can be abused without hosting anything, so disabling external DTDs is essential.
+Redefining an entity used inside a trusted DTD can turn a harmless file into a data leak.
+Turn off DTD processing rather than filtering the input.
